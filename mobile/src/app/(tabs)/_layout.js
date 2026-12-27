@@ -1,48 +1,22 @@
-import { useEffect } from "react";
-import { AppState } from "react-native";
+import { useCallback } from "react";
 import { Tabs } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { getir } from "../../api";
 import { useUyariSayisi, uyariSayisiniYaz } from "../../uyariSayaci";
+import { useAralikla, useSimulasyonTakibi, useSorguAraligi } from "../../sorgulama";
+import { useOturum } from "../../oturum";
 
 export default function Sekmeler() {
   const uyariSayisi = useUyariSayisi();
 
-  useEffect(() => {
-    let iptal = false;
-    let zamanlayici;
+  const { kullanici } = useOturum();
+  useSimulasyonTakibi(kullanici?.rol === "yonetici");
 
-    async function cek() {
-      try {
-        const liste = await getir("/uyarilar");
-        if (!iptal) uyariSayisiniYaz(Array.isArray(liste) ? liste.length : 0);
-      } catch {
-        // Rozet bir sonraki başarılı okumada güncellenir.
-      }
-    }
-
-    function baslat() {
-      cek();
-      clearInterval(zamanlayici);
-      zamanlayici = setInterval(cek, 30000);
-    }
-
-    function durdur() {
-      clearInterval(zamanlayici);
-    }
-
-    baslat();
-    const abonelik = AppState.addEventListener("change", (durum) => {
-      if (durum === "active") baslat();
-      else durdur();
-    });
-
-    return () => {
-      iptal = true;
-      durdur();
-      abonelik.remove();
-    };
+  const rozetiYenile = useCallback(async () => {
+    const liste = await getir("/uyarilar");
+    uyariSayisiniYaz(Array.isArray(liste) ? liste.length : 0);
   }, []);
+  useAralikla(rozetiYenile, useSorguAraligi());
 
   return (
     <Tabs
@@ -86,6 +60,15 @@ export default function Sekmeler() {
           tabBarBadgeStyle: { backgroundColor: "#DC2626", color: "#FFFFFF", fontSize: 11 },
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="bell-alert-outline" color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="hesap"
+        options={{
+          title: "Hesap",
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons name="account-circle-outline" color={color} size={size} />
           ),
         }}
       />

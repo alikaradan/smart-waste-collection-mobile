@@ -1,18 +1,24 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getir } from "../../api";
 import { KutuSatiri } from "../../bilesenler";
 import { yuzdeYazi } from "../../metin";
+import { Cubuklar } from "../../cubuklar";
+import { RaporEk } from "../../raporEk";
 import { uyariSayisiniYaz } from "../../uyariSayaci";
+import { CevreVeMaliyet } from "../../cevre";
+import { useSorgulama, useSorguAraligi } from "../../sorgulama";
+import { ToplandiDugmesi } from "../../toplandi";
 
 const BOS = {
   uyarilar: [],
@@ -30,12 +36,12 @@ export default function Raporlar() {
   const [yukleniyor, setYukleniyor] = useState(true);
   const [yenileniyor, setYenileniyor] = useState(false);
 
-  const yukle = useCallback(async () => {
-    setYenileniyor(true);
+  const yukle = useCallback(async (elle) => {
+    if (elle) setYenileniyor(true);
     const istekler = [
       ["uyarilar", "/uyarilar"],
       ["ayarlar", "/ayarlar"],
-      ["rapor", "/rapor?gun=14"],
+      ["rapor", "/rapor?gun=14&detay=true"],
       ["hiz", "/analiz/dolum-hizi?gun=14"],
       ["gunluk", "/analiz/gunluk?tur=profil&gun=14"],
       ["saatlik", "/analiz/saatlik?tur=profil&gun=14"],
@@ -52,7 +58,7 @@ export default function Raporlar() {
     setVeri(sonraki);
     setHatalar(sorunlar);
     setYukleniyor(false);
-    setYenileniyor(false);
+    if (elle) setYenileniyor(false);
   }, []);
 
   useFocusEffect(
@@ -61,6 +67,15 @@ export default function Raporlar() {
     }, [yukle])
   );
 
+  const uyarilariYenile = useCallback(async () => {
+    const liste = await getir("/uyarilar");
+    if (!Array.isArray(liste)) return;
+    uyariSayisiniYaz(liste.length);
+    setVeri((onceki) => ({ ...onceki, uyarilar: liste }));
+  }, []);
+
+  useSorgulama(uyarilariYenile, useSorguAraligi(), false);
+
   const esik = Number(veri.ayarlar?.esik) || 70;
   const rapor = veri.rapor;
   const tasma = rapor?.tasma;
@@ -68,13 +83,20 @@ export default function Raporlar() {
   const calisma = rapor?.calisma_suresi;
 
   return (
-    <ScrollView
-      style={stiller.ekran}
-      contentContainerStyle={{ paddingBottom: 28 }}
-      refreshControl={
-        <RefreshControl refreshing={yenileniyor} onRefresh={yukle} colors={["#0F7A45"]} tintColor="#0F7A45" />
-      }
-    >
+    <View style={stiller.ekran}>
+      <View style={stiller.ustArka} />
+      <ScrollView
+        contentContainerStyle={stiller.icerik}
+        refreshControl={
+          <RefreshControl
+            refreshing={yenileniyor}
+            onRefresh={() => yukle(true)}
+            colors={["#0F7A45"]}
+            tintColor="#FFFFFF"
+            progressViewOffset={kenar.top}
+          />
+        }
+      >
       <View style={[stiller.ust, { paddingTop: kenar.top + 16 }]}>
         <Text style={stiller.kicker}>Uyarılar ve raporlar</Text>
         <Text style={stiller.baslik}>Toplama özeti</Text>
@@ -96,7 +118,14 @@ export default function Raporlar() {
 
         <Text style={stiller.bolum}>Aktif uyarılar</Text>
         {veri.uyarilar?.length ? (
-          veri.uyarilar.map((kutu) => <KutuSatiri key={kutu.kutu_id} kutu={kutu} esik={esik} />)
+          veri.uyarilar.map((kutu) => (
+            <View key={kutu.kutu_id} style={stiller.uyari}>
+              <KutuSatiri kutu={kutu} esik={esik} />
+              <View style={stiller.uyariDugme}>
+                <ToplandiDugmesi kutu={kutu} sonra={uyarilariYenile} />
+              </View>
+            </View>
+          ))
         ) : yukleniyor ? null : (
           <View style={stiller.bos}>
             <Text style={stiller.bosYazi}>Toplanacak kutu yok</Text>
@@ -138,6 +167,23 @@ export default function Raporlar() {
           </View>
         ) : null}
 
+        {rapor ? <RaporEk rapor={rapor} /> : null}
+
+        {rapor?.cevre_ve_maliyet ? (
+          <>
+            <Text style={stiller.bolum}>Çevre ve maliyet</Text>
+            <CevreVeMaliyet veri={rapor.cevre_ve_maliyet} gun={rapor.donem?.gun ?? 14} />
+          </>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          style={stiller.analiz}
+          onPress={() => router.push("/analiz")}
+        >
+          <Text style={stiller.analizYazi}>Ayrıntılı analiz (dolum hızı ve seri)</Text>
+        </Pressable>
+
         <Text style={stiller.bolum}>Dolum hızı</Text>
         <View style={stiller.kart}>
           {(veri.hiz?.kutular || []).map((kutu) => (
@@ -170,7 +216,8 @@ export default function Raporlar() {
           tavan={100}
         />
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -194,39 +241,10 @@ function Metrik({ etiket, deger, alt, renk = "#0F172A" }) {
   );
 }
 
-function Cubuklar({ satirlar, tavan }) {
-  if (!satirlar.length) {
-    return (
-      <View style={stiller.bos}>
-        <Text style={stiller.bosYazi}>Bu dönem için veri yok</Text>
-      </View>
-    );
-  }
-  return (
-    <View style={stiller.cubukKart}>
-      {satirlar.map((satir) => {
-        const oran = Math.max(0, Math.min(1, Number(satir.deger || 0) / tavan));
-        return (
-          <View key={satir.anahtar} style={stiller.cubukSatir}>
-            <Text style={stiller.cubukEtiket}>{satir.etiket}</Text>
-            <View style={stiller.cubukIz}>
-              <View
-                style={[
-                  stiller.cubuk,
-                  { width: `${Math.round(oran * 100)}%`, backgroundColor: satir.bos ? "#E2E8F0" : "#0F7A45" },
-                ]}
-              />
-            </View>
-            <Text style={stiller.cubukDeger}>{satir.bos ? "—" : `%${yuzdeYazi(satir.deger)}`}</Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
 const stiller = StyleSheet.create({
   ekran: { flex: 1, backgroundColor: "#F4F7F5" },
+  ustArka: { position: "absolute", top: 0, left: 0, right: 0, height: 320, backgroundColor: "#0F3D2E" },
+  icerik: { flexGrow: 1, paddingBottom: 28, backgroundColor: "#F4F7F5" },
   ust: {
     backgroundColor: "#0F3D2E",
     paddingHorizontal: 20,
@@ -239,6 +257,8 @@ const stiller = StyleSheet.create({
   alt: { color: "#D1FAE5", marginTop: 6 },
   govde: { padding: 16 },
   bolum: { fontSize: 18, fontWeight: "800", color: "#0F172A", marginBottom: 10, marginTop: 8 },
+  uyari: { marginBottom: 12 },
+  uyariDugme: { marginTop: -16 },
   hata: { color: "#B91C1C", marginBottom: 8, fontWeight: "600" },
   bos: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 16, marginBottom: 12 },
   bosYazi: { color: "#64748B", fontWeight: "600" },
@@ -251,10 +271,13 @@ const stiller = StyleSheet.create({
   sira: { width: 24, fontWeight: "800", color: "#0F7A45" },
   ad: { fontWeight: "700", color: "#0F172A" },
   hiz: { fontWeight: "700", color: "#0F172A" },
-  cubukKart: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 12, marginBottom: 12 },
-  cubukSatir: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
-  cubukEtiket: { width: 28, color: "#64748B", fontSize: 12 },
-  cubukIz: { flex: 1, height: 8, backgroundColor: "#E2E8F0", borderRadius: 99, overflow: "hidden" },
-  cubuk: { height: "100%", borderRadius: 99 },
-  cubukDeger: { width: 52, textAlign: "right", color: "#0F172A", fontSize: 12, fontWeight: "600" },
+  analiz: {
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: "#0F3D2E",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  analizYazi: { color: "#FFFFFF", fontWeight: "800" },
 });

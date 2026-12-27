@@ -17,6 +17,26 @@ export const TOPLAMA_ETIKET = {
   dogrulanmadi: "Doğrulanmadı",
 };
 
+export const ROL_ETIKET = {
+  yonetici: "Yönetici",
+  toplayici: "Toplayıcı",
+};
+
+export const SENARYO_ETIKET = {
+  mevcut: "Mevcut durum",
+  akilli_rota: "Akıllı rota",
+  onerilen: "Önerilen (elektrikli araç)",
+};
+
+// Türkçe sayı: binlik nokta, ondalık virgül.
+export function sayiYazi(deger, basamak = 1) {
+  if (deger == null || Number.isNaN(Number(deger))) return "—";
+  const [tam, kesir] = Number(deger).toFixed(basamak).split(".");
+  const binlik = tam.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const kisa = (kesir || "").replace(/0+$/, "");
+  return kisa ? `${binlik},${kisa}` : binlik;
+}
+
 export function durumRengi(durum) {
   if (durum === "toplanmalı") return "#DC2626";
   if (durum === "veri yok") return "#94A3B8";

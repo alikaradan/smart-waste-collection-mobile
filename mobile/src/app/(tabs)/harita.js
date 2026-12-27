@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { getir } from "../../api";
@@ -18,14 +19,16 @@ import {
   sureYazi,
   yuzdeYazi,
   zamanYazi,
+  TOPLAMA_ETIKET,
 } from "../../metin";
+import { useSorgulama, useSorguAraligi } from "../../sorgulama";
+import { toplandiBildir, useToplayabilir } from "../../toplandi";
 
 export default function Harita() {
   const kenar = useSafeAreaInsets();
   const webRef = useRef(null);
   const hazir = useRef(false);
   const sonPaket = useRef(null);
-  const sigdir = useRef(true);
   const kaynak = useMemo(() => ({ html: HARITA_HTML }), []);
 
   const [kutular, setKutular] = useState([]);
@@ -38,6 +41,8 @@ export default function Harita() {
   const [hata, setHata] = useState("");
   const [haritaHata, setHaritaHata] = useState("");
 
+  const toplayabilir = useToplayabilir();
+
   const paket = useMemo(
     () => ({
       sinir,
@@ -48,11 +53,17 @@ export default function Harita() {
         durumEtiket: DURUM_ETIKET[kutu.durum] || kutu.durum,
         turEtiket: TUR_ETIKET[kutu.tur] || kutu.tur,
         zamanEtiket: zamanYazi(kutu.zaman),
+        toplamaEtiket: kutu.son_toplama
+          ? `${zamanYazi(kutu.son_toplama.zaman)} · ${
+              TOPLAMA_ETIKET[kutu.son_toplama.durum] || kutu.son_toplama.durum
+            }`
+          : "",
       })),
       cizgi: rota?.cizgi || [],
-      sigdir: sigdir.current,
+      sigdir: true,
+      toplayabilir,
     }),
-    [sinir, yollar, kapilar, kutular, rota]
+    [sinir, yollar, kapilar, kutular, rota, toplayabilir]
   );
 
   const gonder = useCallback((veri) => {
@@ -80,7 +91,6 @@ export default function Harita() {
           getir("/kapilar"),
         ]);
         if (iptal) return;
-        sigdir.current = true;
         setKutular(Array.isArray(kutuCevap) ? kutuCevap : []);
         setSinir(sinirCevap);
         setYollar(Array.isArray(yolCevap?.yollar) ? yolCevap.yollar : []);
@@ -110,7 +120,6 @@ export default function Harita() {
     setHata("");
     try {
       const cevap = await getir("/rota");
-      sigdir.current = false;
       setRota(cevap);
     } catch (err) {
       setHata(err.message || "Rota hesaplanamadı");
@@ -122,13 +131,27 @@ export default function Harita() {
   async function yenileKutular() {
     try {
       const kutuCevap = await getir("/kutular");
-      sigdir.current = false;
       setKutular(Array.isArray(kutuCevap) ? kutuCevap : []);
       setHata("");
     } catch (err) {
       setHata(err.message || "Kutular yenilenemedi");
     }
   }
+
+  const sessizYenile = useCallback(async () => {
+    const liste = await getir("/kutular");
+    if (Array.isArray(liste)) setKutular(liste);
+  }, []);
+  useSorgulama(sessizYenile, useSorguAraligi());
+
+  // Yönetici kapı taşımış olabilir: sekmeye dönünce kapılar tazelenir.
+  useFocusEffect(
+    useCallback(() => {
+      getir("/kapilar")
+        .then((liste) => Array.isArray(liste) && setKapilar(liste))
+        .catch(() => {});
+    }, [])
+  );
 
   const verim = rota?.verimlilik;
 
@@ -149,6 +172,11 @@ export default function Harita() {
               setHaritaHata(mesaj.hata);
               return;
             }
+            if (mesaj.toplandi) {
+              const kutu = kutular.find((k) => k.kutu_id === mesaj.toplandi);
+              if (kutu && toplayabilir) toplandiBildir(kutu, yenileKutular);
+              return;
+            }
             if (mesaj.hazir) {
               hazir.current = true;
               setHaritaHata("");
@@ -163,7 +191,7 @@ export default function Harita() {
       <View style={[stiller.ust, { top: kenar.top + 10 }]}>
         <View>
           <Text style={stiller.baslik}>Harita ve rota</Text>
-          <Text style={stiller.alt}>Kırmızı toplanmalı · yeşil normal · gri veri yok</Text>
+          <Text style={stiller.alt}>Kırmızı toplanmalı · yeşil normal · gri veri yok · ★ gerçek kutu</Text>
         </View>
         <Pressable style={stiller.yenile} onPress={yenileKutular}>
           <Text style={stiller.yenileYazi}>Yenile</Text>
